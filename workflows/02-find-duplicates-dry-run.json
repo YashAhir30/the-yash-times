@@ -1,0 +1,149 @@
+{
+  "name": "TYT WF-02a Cross-Language Duplicates (Dry Run)",
+  "nodes": [
+    {
+      "id": "a1",
+      "name": "Manual Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a2",
+      "name": "Load New Rows",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "createdAt",
+              "condition": "gt",
+              "keyValue": "={{ $now.minus({ hours: 24 }).toISO() }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "NEW"
+            }
+          ]
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "a3",
+      "name": "Prepare Batches",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r.headline && r.status === 'NEW');\nconst seen = new Set();\nconst reps = [];\nfor (const r of rows.sort((a, b) => a.id - b.id)) {\n  const ev = r.event_id || r.news_id;\n  if (seen.has(ev)) continue;\n  seen.add(ev);\n  reps.push({ id: r.id, event_id: ev, headline: String(r.headline).slice(0, 300), source_name: r.source_name, language: r.language });\n}\nconst out = [];\nfor (let i = 0; i < reps.length; i += 32) out.push({ json: { batch: reps.slice(i, i + 32) } });\nreturn out;\n"
+      }
+    },
+    {
+      "id": "a4",
+      "name": "Embed With bge-m3",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:11434/api/embed",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'bge-m3', input: $json.batch.map(r => r.headline) }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "a5",
+      "name": "Find Duplicate Pairs (Dry Run)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const THRESHOLD = 0.65; // from the 6-pair test: same-event 0.70-0.83, different 0.42-0.57\nconst batches = $('Prepare Batches').all();\nconst meta = [];\nconst vecs = [];\n$input.all().forEach((res, bi) => {\n  const embeddings = res.json.embeddings || [];\n  embeddings.forEach((v, k) => {\n    const norm = Math.sqrt(v.reduce((s, x) => s + x * x, 0)) || 1;\n    vecs.push(v.map(x => x / norm));\n    meta.push(batches[bi].json.batch[k]);\n  });\n});\nconst pairs = [];\nfor (let i = 0; i < vecs.length; i++) {\n  for (let j = i + 1; j < vecs.length; j++) {\n    if (meta[i].event_id === meta[j].event_id) continue;\n    let dot = 0;\n    const a = vecs[i], b = vecs[j];\n    for (let k = 0; k < a.length; k++) dot += a[k] * b[k];\n    if (dot >= THRESHOLD) pairs.push({ score: Math.round(dot * 1000) / 1000, a_source: meta[i].source_name, a_lang: meta[i].language, a_headline: meta[i].headline, b_source: meta[j].source_name, b_lang: meta[j].language, b_headline: meta[j].headline });\n  }\n}\npairs.sort((x, y) => y.score - x.score);\nif (!pairs.length) return [{ json: { note: 'No candidate pairs above threshold', events_checked: vecs.length } }];\nreturn pairs.slice(0, 100).map(json => ({ json }));\n"
+      }
+    }
+  ],
+  "connections": {
+    "Manual Test": {
+      "main": [
+        [
+          {
+            "node": "Load New Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load New Rows": {
+      "main": [
+        [
+          {
+            "node": "Prepare Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Batches": {
+      "main": [
+        [
+          {
+            "node": "Embed With bge-m3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed With bge-m3": {
+      "main": [
+        [
+          {
+            "node": "Find Duplicate Pairs (Dry Run)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

@@ -1,0 +1,200 @@
+{
+  "name": "TYT Setup Tables",
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Run Once",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "vp_news_items",
+      "name": "Create vp_news_items",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "vp_news_items",
+        "columns": {
+          "column": [
+            {
+              "name": "news_id",
+              "type": "string"
+            },
+            {
+              "name": "url_key",
+              "type": "string"
+            },
+            {
+              "name": "title_key",
+              "type": "string"
+            },
+            {
+              "name": "headline",
+              "type": "string"
+            },
+            {
+              "name": "description",
+              "type": "string"
+            },
+            {
+              "name": "source_name",
+              "type": "string"
+            },
+            {
+              "name": "source_tier",
+              "type": "string"
+            },
+            {
+              "name": "source_url",
+              "type": "string"
+            },
+            {
+              "name": "image_url",
+              "type": "string"
+            },
+            {
+              "name": "category",
+              "type": "string"
+            },
+            {
+              "name": "language",
+              "type": "string"
+            },
+            {
+              "name": "keywords",
+              "type": "string"
+            },
+            {
+              "name": "location",
+              "type": "string"
+            },
+            {
+              "name": "published_ist",
+              "type": "string"
+            },
+            {
+              "name": "updated_ist",
+              "type": "string"
+            },
+            {
+              "name": "event_date",
+              "type": "string"
+            },
+            {
+              "name": "date_known",
+              "type": "boolean"
+            },
+            {
+              "name": "date_source",
+              "type": "string"
+            },
+            {
+              "name": "fetched_ist",
+              "type": "string"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "event_id",
+              "type": "string"
+            },
+            {
+              "name": "source_count",
+              "type": "number"
+            },
+            {
+              "name": "pre_score",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      }
+    },
+    {
+      "id": "vp_feed_health",
+      "name": "Create vp_feed_health",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "vp_feed_health",
+        "columns": {
+          "column": [
+            {
+              "name": "run_ist",
+              "type": "string"
+            },
+            {
+              "name": "source_name",
+              "type": "string"
+            },
+            {
+              "name": "items",
+              "type": "number"
+            },
+            {
+              "name": "ok",
+              "type": "boolean"
+            },
+            {
+              "name": "error",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Once": {
+      "main": [
+        [
+          {
+            "node": "Create vp_news_items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create vp_news_items": {
+      "main": [
+        [
+          {
+            "node": "Create vp_feed_health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

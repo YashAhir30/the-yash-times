@@ -1,0 +1,761 @@
+{
+  "name": "VP WF-01 News Fetching",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes"
+            }
+          ]
+        }
+      },
+      "id": "05329c02-f11c-4674-a7ae-53a42f6bc35c",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        208
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const feeds = [\n  { feed_url: 'https://pib.gov.in/RssMain.aspx?ModId=6&Lang=2&Regid=3', source_name: 'PIB Hindi', source_tier: 'official', category: 'Government', language: 'hi', hosts: ['pib.gov.in'] },\n  { feed_url: 'https://feeds.bbci.co.uk/hindi/rss.xml', source_name: 'BBC Hindi', source_tier: 'publisher', category: 'General', language: 'hi', hosts: ['bbc.com', 'bbc.co.uk'] },\n  { feed_url: 'https://www.thehindu.com/news/national/feeder/default.rss', source_name: 'The Hindu', source_tier: 'publisher', category: 'India', language: 'en', hosts: ['thehindu.com'] },\n  { feed_url: 'https://www.thehindu.com/business/feeder/default.rss', source_name: 'The Hindu', source_tier: 'publisher', category: 'Business', language: 'en', hosts: ['thehindu.com', 'thehindubusinessline.com'] },\n  { feed_url: 'https://www.thehindu.com/sport/feeder/default.rss', source_name: 'The Hindu', source_tier: 'publisher', category: 'Sports', language: 'en', hosts: ['thehindu.com'] },\n  { feed_url: 'https://www.thehindu.com/sci-tech/feeder/default.rss', source_name: 'The Hindu', source_tier: 'publisher', category: 'Science and Technology', language: 'en', hosts: ['thehindu.com'] },\n  { feed_url: 'https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms', source_name: 'Times of India', source_tier: 'publisher', category: 'India', language: 'en', hosts: ['indiatimes.com'] },\n  { feed_url: 'https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml', source_name: 'Hindustan Times', source_tier: 'publisher', category: 'India', language: 'en', hosts: ['hindustantimes.com'] },\n  { feed_url: 'https://feeds.feedburner.com/ndtvnews-top-stories', source_name: 'NDTV', source_tier: 'publisher', category: 'General', language: 'en', hosts: ['ndtv.com', 'ndtv.in', 'ndtvprofit.com', 'gadgets360.com'] },\n  { feed_url: 'https://feeds.bbci.co.uk/news/world/rss.xml', source_name: 'BBC World', source_tier: 'publisher', category: 'International', language: 'en', hosts: ['bbc.com', 'bbc.co.uk'] },\n  { feed_url: 'https://news.google.com/rss?hl=hi&gl=IN&ceid=IN:hi', source_name: 'Google News', source_tier: 'aggregator', category: 'Trending', language: 'hi', hosts: ['news.google.com'] },\n  { feed_url: 'https://news.google.com/rss/search?q=%E0%A4%97%E0%A5%81%E0%A4%9C%E0%A4%B0%E0%A4%BE%E0%A4%A4+when:1d&hl=hi&gl=IN&ceid=IN:hi', source_name: 'Google News', source_tier: 'aggregator', category: 'Gujarat', language: 'hi', hosts: ['news.google.com'] }\n];\nreturn feeds.map(f => ({ json: f }));"
+      },
+      "id": "7c85280d-3752-4272-8ae8-656b5ad6026d",
+      "name": "Feed List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.feed_url }}",
+        "options": {}
+      },
+      "id": "ea2fbb15-26f3-4e08-b91f-241e093f5b12",
+      "name": "Read RSS Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        528,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const feeds = $('Feed List').all().map(i => i.json);\nconst rssItems = $('Read RSS Feed').all().slice();\nconst now = DateTime.now().setZone('Asia/Kolkata');\nconst seen = new Set();\nconst perFeed = {};\nconst out = [];\nfunction feedIndex(item) {\n  const p = Array.isArray(item.pairedItem) ? item.pairedItem[0] : item.pairedItem;\n  return typeof p === 'number' ? p : (p ? p.item : undefined);\n}\nfunction decode(s) {\n  return String(s || '').replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, '$1').replace(/&quot;/g, String.fromCharCode(34)).replace(/&#39;|&apos;/g, String.fromCharCode(39)).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();\n}\n// PIB sometimes serves invalid XML (bare ampersands). Read title and link directly in that case.\nconst pibIdx = feeds.findIndex(f => f.source_name === 'PIB Hindi');\nif (!rssItems.some(i => feedIndex(i) === pibIdx && !i.json.error)) {\n  const xml = String($('Fetch PIB XML').first().json.data || '');\n  for (const block of (xml.match(/<item[\\s>][\\s\\S]*?<\\/item>/gi) || [])) {\n    const t = block.match(/<title>([\\s\\S]*?)<\\/title>/i);\n    const l = block.match(/<link>([\\s\\S]*?)<\\/link>/i);\n    if (t && l) rssItems.push({ json: { title: decode(t[1]), link: decode(l[1]) }, pairedItem: { item: pibIdx } });\n  }\n}\nfunction hash(s) {\n  let h = 2166136261;\n  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }\n  return (h >>> 0).toString(16);\n}\nfunction cleanUrl(u) {\n  const parts = String(u).trim().split('#')[0].split('?');\n  const base = parts.shift();\n  const query = parts.join('?').split('&').filter(p => p && !/^(utm_|fbclid|gclid|at_medium|at_campaign)/i.test(p));\n  return query.length ? base + '?' + query.join('&') : base;\n}\n// RSS text is untrusted data: strip markup and hidden control characters, cap length.\nfunction strip(s) {\n  return String(s || '').replace(/<[^>]*>/g, ' ')\n    .replace(/[\\u0000-\\u001F\\u007F\\u200B\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]/g, ' ')\n    .replace(/\\s+/g, ' ').trim();\n}\nconst injection = /(ignore|disregard|forget)\\s.{0,30}(previous|above|prior|all)\\s.{0,20}(instruction|prompt|rule)|system prompt|you are now|<\\/?(system|assistant|instructions?)>/i;\nfunction hostOk(url, hosts) {\n  const m = url.match(/^https?:\\/\\/([^\\/?#:\\s@]+)(?::\\d+)?(?:[\\/?#]|$)/i);\n  if (!m) return false;\n  const host = m[1].toLowerCase();\n  return hosts.some(h => host === h || host.endsWith('.' + h));\n}\nfor (const item of rssItems) {\n  const j = item.json;\n  const idx = feedIndex(item);\n  const feed = feeds[idx];\n  if (!feed || j.error) continue;\n  let headline = strip(j.title).slice(0, 300);\n  const url = j.link ? cleanUrl(j.link) : '';\n  if (!headline || !/^https?:\\/\\/\\S+$/i.test(url)) continue;\n  let source = feed.source_name;\n  if (feed.source_tier === 'aggregator') {\n    const cut = headline.lastIndexOf(' - ');\n    if (cut > 0) { source = 'Google News: ' + headline.slice(cut + 3); headline = headline.slice(0, cut).trim(); }\n  }\n  const raw = j.isoDate || j.pubDate || '';\n  let dt = raw ? DateTime.fromISO(raw) : null;\n  if (raw && !dt.isValid) dt = DateTime.fromRFC2822(raw);\n  const dateKnown = Boolean(dt && dt.isValid);\n  if (dateKnown) {\n    const age = now.diff(dt, 'hours').hours;\n    if (age > 24 || age < -1) continue;\n  }\n  const titleNorm = headline.normalize('NFC').toLowerCase().replace(/[^\\p{L}\\p{M}\\p{N} ]/gu, ' ').replace(/\\s+/g, ' ').trim();\n  const urlKey = hash(url);\n  const titleKey = hash(titleNorm);\n  if (seen.has('u' + urlKey) || seen.has('t' + titleKey)) continue;\n  perFeed[idx] = (perFeed[idx] || 0) + 1;\n  if (perFeed[idx] > 25) continue;\n  seen.add('u' + urlKey);\n  seen.add('t' + titleKey);\n  const description = strip(j.contentSnippet || j.content).slice(0, 600);\n  let status = dateKnown ? 'NEW' : 'DATE_UNKNOWN';\n  if (!hostOk(url, feed.hosts)) status = 'SOURCE_MISMATCH';\n  if (injection.test(headline + ' ' + description)) status = 'QUARANTINE';\n  out.push({ json: {\n    news_id: 'VP-' + urlKey + '-' + titleKey,\n    url_key: urlKey,\n    title_key: titleKey,\n    headline: headline,\n    description: description,\n    source_name: source,\n    source_tier: feed.source_tier,\n    source_url: url,\n    image_url: (j.enclosure && j.enclosure.url) || '',\n    category: feed.category,\n    language: feed.language,\n    keywords: (j.categories || []).filter(c => typeof c === 'string').map(strip).join(', ').slice(0, 300),\n    location: '',\n    published_ist: dateKnown ? dt.setZone('Asia/Kolkata').toISO() : '',\n    updated_ist: '',\n    event_date: '',\n    date_known: dateKnown,\n    date_source: dateKnown ? 'rss' : '',\n    fetched_ist: now.toISO(),\n    status: status\n  }, pairedItem: { item: 0 } });\n}\nreturn out;"
+      },
+      "id": "420f02bd-d39a-4bb5-8166-41fa2b0d8387",
+      "name": "Clean and Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        784,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "rowNotExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "url_key",
+              "keyValue": "={{ $json.url_key }}"
+            },
+            {
+              "keyName": "title_key",
+              "keyValue": "={{ $json.title_key }}"
+            }
+          ]
+        }
+      },
+      "id": "021fef8e-9d06-4dd9-b836-c7946fc1bd63",
+      "name": "Keep Only Unseen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {
+            "date_known": false
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "news_id",
+              "displayName": "news_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "url_key",
+              "displayName": "url_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "title_key",
+              "displayName": "title_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "headline",
+              "displayName": "headline",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "source_name",
+              "displayName": "source_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "source_tier",
+              "displayName": "source_tier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "source_url",
+              "displayName": "source_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "image_url",
+              "displayName": "image_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "language",
+              "displayName": "language",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "keywords",
+              "displayName": "keywords",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "location",
+              "displayName": "location",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "published_ist",
+              "displayName": "published_ist",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "updated_ist",
+              "displayName": "updated_ist",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "event_date",
+              "displayName": "event_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "date_known",
+              "displayName": "date_known",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "date_source",
+              "displayName": "date_source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "fetched_ist",
+              "displayName": "fetched_ist",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "event_id",
+              "displayName": "event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "source_count",
+              "displayName": "source_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "pre_score",
+              "displayName": "pre_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "e28a2ef8-02d6-44ab-8bf2-48ed7a4b243f",
+      "name": "Save to vp_news_items",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2080,
+        304
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "45b5e337-c735-4bb1-bc0b-6d81d115f5f3",
+      "name": "Manual Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const feeds = $('Feed List').all().map(i => i.json);\nconst stats = feeds.map(f => ({ run_ist: DateTime.now().setZone('Asia/Kolkata').toISO(), source_name: f.source_name + ' / ' + f.category, items: 0, ok: false, error: '' }));\nfor (const item of $('Read RSS Feed').all()) {\n  const p = Array.isArray(item.pairedItem) ? item.pairedItem[0] : item.pairedItem;\n  const s = stats[typeof p === 'number' ? p : (p ? p.item : -1)];\n  if (!s) continue;\n  if (item.json.error) s.error = String(item.json.error.message || item.json.error).slice(0, 300);\n  else s.items += 1;\n}\nfor (const s of stats) { s.ok = s.items > 0 && !s.error; if (!s.ok && !s.error) s.error = 'Feed returned no items'; }\nconst pib = stats[feeds.findIndex(f => f.source_name === 'PIB Hindi')];\nif (pib && !pib.ok) {\n  const count = (String($('Fetch PIB XML').first().json.data || '').match(/<item[\\s>]/gi) || []).length;\n  if (count) { pib.items = count; pib.ok = true; pib.error = 'RSS parse failed, fallback parser used'; }\n}\nreturn stats.map(json => ({ json }));"
+      },
+      "id": "2a21006a-7520-4390-b840-20f3703f15cb",
+      "name": "Summarize Feed Health",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        784,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null
+        },
+        "options": {}
+      },
+      "id": "fd040ab0-756c-4443-9aec-d7af0feb3633",
+      "name": "Save Feed Health",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "pib1",
+              "leftValue": "={{ $json.status }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "DATE_UNKNOWN"
+            },
+            {
+              "id": "pib2",
+              "leftValue": "={{ $json.source_name }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "PIB Hindi"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      },
+      "id": "3e30436d-ad0b-4568-b160-8e8ed3275177",
+      "name": "Needs PIB Date",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1296,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.source_url }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 5
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "5ef7bd48-c1f9-4985-b330-c9f663f74e2b",
+      "name": "Fetch PIB Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1568,
+        176
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const originals = $('Needs PIB Date').all();\nconst now = DateTime.now().setZone('Asia/Kolkata');\nconst months = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };\nreturn $input.all().map((res, i) => {\n  const row = Object.assign({}, originals[i].json);\n  const text = String(res.json.data || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\\s+/g, ' ');\n  const m = text.match(/(\\d{1,2}) (JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC) (\\d{4}) (\\d{1,2}):(\\d{2}) ?(AM|PM)/i);\n  if (m) {\n    let hour = Number(m[4]) % 12;\n    if (m[6].toUpperCase() === 'PM') hour += 12;\n    const dt = DateTime.fromObject({ year: Number(m[3]), month: months[m[2].toUpperCase()], day: Number(m[1]), hour: hour, minute: Number(m[5]) }, { zone: 'Asia/Kolkata' });\n    const age = dt.isValid ? now.diff(dt, 'hours').hours : NaN;\n    if (dt.isValid && age >= -1) {\n      row.published_ist = dt.toISO();\n      row.date_known = true;\n      row.date_source = 'pib_page';\n      row.status = age > 24 ? 'STALE' : 'NEW';\n    }\n  }\n  return { json: row, pairedItem: { item: i } };\n});"
+      },
+      "id": "8200845e-d7ed-413c-9f6b-c60e4dc38595",
+      "name": "Parse PIB Date",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1824,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "createdAt",
+              "condition": "gt",
+              "keyValue": "={{ $now.minus({ days: 7 }).toISO() }}"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "id": "c5f1841a-fb54-43fa-8d65-94722cb2339c",
+      "name": "Load Recent Rows",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        560
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r.id).sort((a, b) => a.id - b.id);\nconst now = DateTime.now().setZone('Asia/Kolkata');\nfunction hash(s) {\n  let h = 2166136261;\n  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }\n  return (h >>> 0).toString(16);\n}\nconst stop = new Set('the a an of to in on for and or at is are was were be by with from as after over says said new his her its this that have has will not no में के की का से को पर और है हैं था थे थी ने एक यह वह लिए बाद भी कि तो हो गया गई गए किया कहा क्या नहीं साथ अब इस उस'.split(' '));\nfunction norm(s) { return String(s || '').normalize('NFC').toLowerCase().replace(/[^\\p{L}\\p{M}\\p{N} ]/gu, ' ').replace(/\\s+/g, ' ').trim(); }\nfunction publisher(name) { return String(name || '').replace(/^Google News: /, '').replace(/ (Hindi|World|हिंदी)$/i, '').toLowerCase().replace(/^the /, '').trim(); }\nconst india = /india|delhi|mumbai|gujarat|ahmedabad|vadodara|surat|modi|rupee|sensex|nifty|isro|rbi|supreme court|भारत|दिल्ली|मुंबई|गुजरात|अहमदाबाद|मोदी|सुप्रीम कोर्ट/i;\nconst byUrl = new Map();\nconst byTitle = new Map();\nconst events = [];\nfor (const r of rows) {\n  r._t = norm(r.headline);\n  r._uk = r.url_key || hash(String(r.source_url || ''));\n  r._tk = r.title_key || hash(r._t);\n  r._tokens = new Set(r._t.split(' ').filter(w => w.length > 1 && !stop.has(w)));\n  const first = byUrl.get(r._uk) || byTitle.get(r._tk);\n  if (first) {\n    r._dup = true;\n    r._event = first._event;\n  } else {\n    // Same-language cross-publisher match. Hindi-English pairs need the Claude step.\n    let best = null, bestScore = 0;\n    for (const e of events) {\n      let shared = 0;\n      for (const w of r._tokens) if (e._tokens.has(w)) shared++;\n      const jaccard = shared / (r._tokens.size + e._tokens.size - shared || 1);\n      if (shared >= 4 && jaccard >= 0.4 && jaccard > bestScore) { best = e; bestScore = jaccard; }\n    }\n    r._event = best ? best._event : r.news_id;\n    events.push(r);\n  }\n  byUrl.set(r._uk, byUrl.get(r._uk) || r);\n  byTitle.set(r._tk, byTitle.get(r._tk) || r);\n}\nconst groups = {};\nfor (const r of rows) (groups[r._event] = groups[r._event] || []).push(r);\nconst out = [];\nfor (const r of rows) {\n  const count = new Set(groups[r._event].map(g => publisher(g.source_name))).size;\n  let fresh = 0;\n  const dt = r.published_ist ? DateTime.fromISO(r.published_ist) : null;\n  if (dt && dt.isValid) {\n    const age = now.diff(dt, 'hours').hours;\n    fresh = age <= 1 ? 20 : age <= 3 ? 16 : age <= 6 ? 12 : age <= 12 ? 8 : age <= 24 ? 4 : 0;\n  }\n  const trend = Math.min(20, (count - 1) * 10);\n  const relevance = india.test(r.headline + ' ' + (r.description || '')) || r.category === 'India' || r.category === 'Gujarat' ? 15 : 5;\n  const credibility = r.source_tier === 'official' ? 15 : r.source_tier === 'publisher' ? 12 : 7;\n  const status = r._dup && (r.status === 'NEW' || r.status === 'DATE_UNKNOWN') ? 'DUPLICATE' : r.status;\n  const next = { id: r.id, url_key: r._uk, title_key: r._tk, event_id: r._event, source_count: count, pre_score: status === 'NEW' ? fresh + trend + relevance + credibility : 0, status: status };\n  const changed = ['url_key', 'title_key', 'event_id', 'source_count', 'pre_score', 'status'].some(k => String(r[k] === undefined || r[k] === null ? '' : r[k]) !== String(next[k]));\n  if (changed) out.push({ json: next });\n}\nreturn out;"
+      },
+      "id": "19c9fcaf-25da-4cd6-b952-0a9aff5011ab",
+      "name": "Dedupe and Pre-Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1296,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyValue": "={{ $json.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_id": "={{ $json.event_id }}",
+            "pre_score": "={{ $json.pre_score }}",
+            "source_count": "={{ $json.source_count }}",
+            "status": "={{ $json.status }}",
+            "title_key": "={{ $json.title_key }}",
+            "url_key": "={{ $json.url_key }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "951fb9b2-9a80-4f7f-8fba-3393a1a91ad3",
+      "name": "Update Rows",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1568,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=2&Regid=3",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "86699865-6158-4f1c-92a1-cf3f6a26c855",
+      "name": "Fetch PIB XML",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        528,
+        -112
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Feed List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Feed List": {
+      "main": [
+        [
+          {
+            "node": "Read RSS Feed",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch PIB XML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read RSS Feed": {
+      "main": [
+        [
+          {
+            "node": "Clean and Normalize",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Summarize Feed Health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean and Normalize": {
+      "main": [
+        [
+          {
+            "node": "Keep Only Unseen",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Load Recent Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Test": {
+      "main": [
+        [
+          {
+            "node": "Feed List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Feed Health": {
+      "main": [
+        [
+          {
+            "node": "Save Feed Health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Only Unseen": {
+      "main": [
+        [
+          {
+            "node": "Needs PIB Date",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs PIB Date": {
+      "main": [
+        [
+          {
+            "node": "Fetch PIB Page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save to vp_news_items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch PIB Page": {
+      "main": [
+        [
+          {
+            "node": "Parse PIB Date",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse PIB Date": {
+      "main": [
+        [
+          {
+            "node": "Save to vp_news_items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Recent Rows": {
+      "main": [
+        [
+          {
+            "node": "Dedupe and Pre-Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedupe and Pre-Score": {
+      "main": [
+        [
+          {
+            "node": "Update Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Asia/Kolkata",
+    "executionTimeout": 150,
+    "availableInMCP": true
+  },
+  "active": false
+}
