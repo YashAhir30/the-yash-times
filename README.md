@@ -1,4 +1,4 @@
-# THE YASH TIMES
+# THE YOUR TIMES
 A local n8n prototype for gathering Hindi and English news and finding possible duplicate stories before editorial review.
 
 ## What is included
